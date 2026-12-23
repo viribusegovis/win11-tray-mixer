@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Windows.Threading;
 using Mixer.Audio;
 using Mixer.FxSound;
 
@@ -16,7 +17,7 @@ internal sealed class MixerViewModel : ObservableObject
     private AppViewModel? _draggedApp;
     private bool _isFxSoundActive;
 
-    public MixerViewModel(AudioService audio, FxSoundClient fxSound)
+    public MixerViewModel(AudioService audio, FxSoundClient fxSound, Dispatcher dispatcher)
     {
         _audio = audio;
         FxSound = new FxSoundViewModel(fxSound, CarryVolumesAcrossPowerChange, HandOverFromFxSound, problem => Message = problem);
@@ -27,7 +28,10 @@ internal sealed class MixerViewModel : ObservableObject
                 ShowDevices();
             }
         };
+        AutoPreset = new AutoPresetViewModel(FxSound, dispatcher, problem => Message = problem);
     }
+
+    public AutoPresetViewModel AutoPreset { get; }
 
     public ObservableCollection<DeviceViewModel> Devices { get; } = [];
 
@@ -60,6 +64,7 @@ internal sealed class MixerViewModel : ObservableObject
         bool isFxSoundStale = !DescribeFxSoundInputs(_snapshot).SequenceEqual(DescribeFxSoundInputs(snapshot));
         _snapshot = snapshot;
         RememberApps(snapshot);
+        AutoPreset.ShowPlayingApps(snapshot.Devices.SelectMany(device => device.Apps).Where(app => app.IsPlaying).Select(app => app.App).ToList());
         ShowDevices();
 
         if (isFxSoundStale && FxSoundDevice is not null)

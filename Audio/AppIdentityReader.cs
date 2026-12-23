@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -16,7 +17,7 @@ internal static class AppIdentityReader
     private const int QueryLimitedInformation = 0x1000;
     private const int IconSize = 48;
 
-    public static AppIdentity SystemSounds { get; } = new("system-sounds", "System sounds", null, false);
+    public static AppIdentity SystemSounds { get; } = new("system-sounds", "", "System sounds", null, false);
 
     /// <summary>Returns null when the process has already exited.</summary>
     public static AppIdentity? Read(int processId)
@@ -29,19 +30,20 @@ internal static class AppIdentityReader
 
         try
         {
+            string path = ReadImagePath(process);
+            string processName = Path.GetFileNameWithoutExtension(path);
             string? appId = ReadAppUserModelId(process);
             // Packaged processes without a Start entry have an AUMID but no shell item; use their exe.
             if (appId is not null
                 && SHCreateItemFromParsingName(@"shell:AppsFolder\" + appId, IntPtr.Zero, typeof(IShellItem).GUID, out IShellItem appItem) >= 0)
             {
-                return new AppIdentity(appId, appItem.GetDisplayName(0), ReadIcon(appItem), true);
+                return new AppIdentity(appId, processName, appItem.GetDisplayName(0), ReadIcon(appItem), true);
             }
 
-            string path = ReadImagePath(process);
             string? description = FileVersionInfo.GetVersionInfo(path).FileDescription;
-            string name = string.IsNullOrWhiteSpace(description) ? System.IO.Path.GetFileNameWithoutExtension(path) : description.Trim();
+            string name = string.IsNullOrWhiteSpace(description) ? processName : description.Trim();
             Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(path, IntPtr.Zero, typeof(IShellItem).GUID, out IShellItem exeItem));
-            return new AppIdentity(path.ToLowerInvariant(), name, ReadIcon(exeItem), true);
+            return new AppIdentity(path.ToLowerInvariant(), processName, name, ReadIcon(exeItem), true);
         }
         finally
         {
@@ -55,7 +57,7 @@ internal static class AppIdentityReader
         try
         {
             using Process process = Process.GetProcessById(processId);
-            return new AppIdentity(process.ProcessName, process.ProcessName, null, true);
+            return new AppIdentity(process.ProcessName, process.ProcessName, process.ProcessName, null, true);
         }
         catch (ArgumentException)
         {

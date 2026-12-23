@@ -416,7 +416,8 @@ internal sealed class AudioService
                 controlled.Select(session => session.Id).ToList(),
                 sessions.Select(session => session.ProcessId).Distinct().ToList(),
                 controlled[0].Volume.GetMasterVolume(),
-                controlled.All(session => session.Volume.GetMute())));
+                controlled.All(session => session.Volume.GetMute()),
+                local.Any(session => session.State == SessionState.Active)));
         }
     }
 

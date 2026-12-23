@@ -49,6 +49,7 @@ internal static class DeviceCards
             SessionIds = group.SelectMany(app => app.SessionIds).Distinct().ToList(),
             ProcessIds = group.SelectMany(app => app.ProcessIds).Distinct().ToList(),
             IsMuted = group.All(app => app.IsMuted),
+            IsPlaying = group.Any(app => app.IsPlaying),
         })
         .OrderBy(app => app.App.Name, StringComparer.CurrentCultureIgnoreCase)
         .ToList();

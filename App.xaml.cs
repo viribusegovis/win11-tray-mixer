@@ -23,7 +23,7 @@ public partial class App : Application
         }
 
         var audio = new AudioService();
-        var viewModel = new MixerViewModel(audio, new FxSoundClient());
+        var viewModel = new MixerViewModel(audio, new FxSoundClient(), Dispatcher);
         audio.SnapshotPublished += snapshot => Dispatcher.BeginInvoke(() => viewModel.Apply(snapshot));
         audio.Failed += message => Dispatcher.BeginInvoke(() => viewModel.Message = message);
 

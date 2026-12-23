@@ -21,6 +21,9 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<bool> before
     private IReadOnlyList<string> _presets = [];
     private string? _selectedPreset;
 
+    /// <summary>The user chose a preset, as opposed to <see cref="SwitchPresetAsync"/>.</summary>
+    public event Action? PresetPicked;
+
     /// <summary>Last state FxSound reported, or null while it cannot be controlled.</summary>
     public FxSoundStatus? Status
     {
@@ -55,12 +58,16 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<bool> before
             // The ComboBox writes null while its item list is being replaced; that is not a user choice.
             if (value is not null && Set(ref _selectedPreset, value))
             {
-                _ = ExecuteAsync(() => client.SetPresetAsync(value), status => status.SelectedPreset == value, $"switch to preset {value}");
+                PresetPicked?.Invoke();
+                _ = SwitchPresetAsync(value);
             }
         }
     }
 
     public Task RefreshAsync() => ExecuteAsync(() => Task.CompletedTask, _ => true, "report its status");
+
+    public Task SwitchPresetAsync(string preset) =>
+        ExecuteAsync(() => client.SetPresetAsync(preset), status => status.SelectedPreset == preset, $"switch to preset {preset}");
 
     public Task SetOutputAsync(string deviceName) =>
         ExecuteAsync(() => client.SetOutputAsync(deviceName), status => status.SelectedOutput == deviceName, $"switch to {deviceName}");

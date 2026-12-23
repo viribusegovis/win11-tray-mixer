@@ -41,6 +41,7 @@ public partial class FlyoutWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
+        IsVisibleChanged += OnIsVisibleChanged;
 
         _handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource source = HwndSource.FromHwnd(_handle);
@@ -55,7 +56,8 @@ public partial class FlyoutWindow : Window
 
     internal void ShowNearTaskbar()
     {
-        _viewModel.Message = null;
+        // Picks up edits to preset-rules.json.
+        _viewModel.AutoPreset.LoadRules();
         _workArea = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
         MaxHeight = (_workArea.Height / VisualTreeHelper.GetDpi(this).DpiScaleY) - (2 * ScreenMargin);
         // Start values go in before the window appears, so no frame shows it at its final place.
@@ -149,6 +151,15 @@ public partial class FlyoutWindow : Window
             Marshal.StructureToPtr(position, lParam, false);
         }
         return IntPtr.Zero;
+    }
+
+    // Problems can come up while the flyout is hidden, so a message stays until it has been on screen.
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!IsVisible)
+        {
+            _viewModel.Message = null;
+        }
     }
 
     private void OnSetDefaultClick(object sender, RoutedEventArgs e) => _viewModel.SetDefault(GetDevice(sender));

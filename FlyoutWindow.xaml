@@ -75,6 +75,26 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Bound to AutoPresetViewModel. -->
+        <Style x:Key="AutoToggle" TargetType="ToggleButton" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Content" Value="Auto" />
+            <Setter Property="IsChecked" Value="{Binding IsOn}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="ToolTip" Value="Pick the preset from what is playing" />
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                    <Setter Property="Content" Value="Paused" />
+                    <Setter Property="ToolTip" Value="Keeping your preset until the current media stops or changes" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="CompactComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="MinHeight" Value="0" />
@@ -239,7 +259,9 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ComboBox Style="{StaticResource CompactComboBox}" Width="150" HorizontalAlignment="Right"
+                    <ToggleButton DockPanel.Dock="Right" DataContext="{Binding DataContext.AutoPreset, ElementName=Root}" Style="{StaticResource AutoToggle}"
+                                  IsEnabled="{Binding DataContext.FxSound.IsPowered, ElementName=Root}" AutomationProperties.AutomationId="AutoPreset" />
+                    <ComboBox Style="{StaticResource CompactComboBox}" Width="140" HorizontalAlignment="Right"
                               ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
                               IsEnabled="{Binding IsPowered}" ToolTip="FxSound preset"
                               AutomationProperties.Name="FxSound preset" AutomationProperties.AutomationId="FxSoundPreset" />
