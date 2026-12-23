@@ -13,6 +13,8 @@ A small audio mixer for the Windows 11 system tray. Change volumes per app and d
 - Updates live when apps start or stop.
 - Follows the Windows light and dark theme.
 
+![Dragging an app from the speakers to the headset and back](docs/drag-and-drop.gif)
+
 ## Download
 
 1. Get the latest `Mixer-vX.Y.Z-win-x64.zip` from the [Releases page](https://github.com/viribusegovis/win11-tray-mixer/releases/latest).
