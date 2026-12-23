@@ -10,6 +10,8 @@ internal sealed class MixerViewModel : ObservableObject
 {
     private readonly AudioService _audio;
     private AudioSnapshot _snapshot = new(0, []);
+    private IReadOnlyList<AppSnapshot> _appsThroughFxSound = [];
+    private IReadOnlyList<AppSnapshot> _appsWithoutFxSound = [];
     private string? _message;
     private AppViewModel? _draggedApp;
     private bool _isFxSoundActive;
@@ -17,7 +19,7 @@ internal sealed class MixerViewModel : ObservableObject
     public MixerViewModel(AudioService audio, FxSoundClient fxSound)
     {
         _audio = audio;
-        FxSound = new FxSoundViewModel(fxSound, HandOverFromFxSound, problem => Message = problem);
+        FxSound = new FxSoundViewModel(fxSound, CarryVolumesAcrossPowerChange, HandOverFromFxSound, problem => Message = problem);
         FxSound.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(FxSoundViewModel.Status))
@@ -57,6 +59,7 @@ internal sealed class MixerViewModel : ObservableObject
     {
         bool isFxSoundStale = !DescribeFxSoundInputs(_snapshot).SequenceEqual(DescribeFxSoundInputs(snapshot));
         _snapshot = snapshot;
+        RememberApps(snapshot);
         ShowDevices();
 
         if (isFxSoundStale && FxSoundDevice is not null)
@@ -114,6 +117,36 @@ internal sealed class MixerViewModel : ObservableObject
             card => new DeviceViewModel(_audio, card),
             (existing, card) => existing.Update(card));
         IsFxSoundActive = FxSound.Status is not null && FxSoundDevice is not null;
+    }
+
+    // By the time a power change made outside this app is noticed, Windows has already moved the apps,
+    // so the last ones seen on either side are kept.
+    private void RememberApps(AudioSnapshot snapshot)
+    {
+        if (snapshot.Devices.FirstOrDefault(device => device.IsDefault) is not DeviceSnapshot current)
+        {
+            return;
+        }
+
+        if (FxSoundClient.IsFxSoundDevice(current.Name))
+        {
+            _appsThroughFxSound = current.Apps;
+        }
+        else
+        {
+            _appsWithoutFxSound = current.Apps.Where(app => !FxSoundClient.IsFxSoundApp(app.App.Key)).ToList();
+        }
+    }
+
+    private void CarryVolumesAcrossPowerChange(bool isPowered)
+    {
+        DeviceSnapshot? target = isPowered
+            ? FxSoundDevice
+            : _snapshot.Devices.FirstOrDefault(device => device.Name == FxSound.Status?.SelectedOutput);
+        if (target is not null)
+        {
+            _audio.CarryVolumes(isPowered ? _appsWithoutFxSound : _appsThroughFxSound, target.Id);
+        }
     }
 
     private void HandOverFromFxSound(string outputName)

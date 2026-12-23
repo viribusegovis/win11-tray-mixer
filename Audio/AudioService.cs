@@ -18,6 +18,7 @@ internal sealed class AudioService
     private const int ClassContextAll = 23;
     private const int RefreshDelayMs = 50;
     private const int RouteCheckDelayMs = 2000;
+    private const int CarryWindowMs = 5000;
     private const int NotFound = unchecked((int)0x80070490);
     private const int DeviceInvalidated = unchecked((int)0x88890004);
 
@@ -34,6 +35,7 @@ internal sealed class AudioService
     // Everything below is touched only by the audio thread.
     private readonly Dictionary<string, Device> _devices = [];
     private readonly HashSet<string> _resetApps = [];
+    private readonly Dictionary<(string AppKey, string DeviceId), CarriedVolume> _carriedVolumes = [];
     private IMMDeviceEnumerator _enumerator = null!;
     private DeviceNotifications _deviceNotifications = null!;
     private AudioPolicyConfig _policyConfig = null!;
@@ -81,6 +83,7 @@ internal sealed class AudioService
     public void SetAppVolume(AppSnapshot app, float volume) =>
         Command($"change the volume of {app.App.Name}", () =>
         {
+            ForgetCarriedVolumes(app.App.Key);
             foreach (Session session in FindSessions(app))
             {
                 session.Volume.SetMasterVolume(volume, Guid.Empty);
@@ -90,6 +93,7 @@ internal sealed class AudioService
     public void SetAppMute(AppSnapshot app, bool isMuted) =>
         Command($"mute {app.App.Name}", () =>
         {
+            ForgetCarriedVolumes(app.App.Key);
             foreach (Session session in FindSessions(app))
             {
                 session.Volume.SetMute(isMuted, Guid.Empty);
@@ -99,6 +103,7 @@ internal sealed class AudioService
     public void RouteApp(AppSnapshot app, string deviceId) =>
         Command($"move {app.App.Name}", () =>
         {
+            CarryVolume(app, deviceId);
             foreach (int processId in app.ProcessIds)
             {
                 _policyConfig.SetRoute(processId, deviceId);
@@ -110,11 +115,25 @@ internal sealed class AudioService
     public void ResetAppRoute(AppSnapshot app) =>
         Command($"reset {app.App.Name}", () =>
         {
+            if (ReadDefaultDeviceId() is string defaultId)
+            {
+                CarryVolume(app, defaultId);
+            }
             foreach (int processId in app.ProcessIds)
             {
                 _policyConfig.ClearRoute(processId);
             }
             _resetApps.Add(app.App.Key);
+        });
+
+    /// <summary>Gives the apps the same volume and mute state on the device as they have now.</summary>
+    public void CarryVolumes(IReadOnlyList<AppSnapshot> apps, string deviceId) =>
+        Command("carry over the app volumes", () =>
+        {
+            foreach (AppSnapshot app in apps)
+            {
+                CarryVolume(app, deviceId);
+            }
         });
 
     /// <summary>Makes every app pinned to the device follow the default again.</summary>
@@ -285,6 +304,7 @@ internal sealed class AudioService
 
                 var events = new SessionEvents(RequestRefresh);
                 control.RegisterAudioSessionNotification(events);
+                ApplyCarriedVolume(app, device.Id, (ISimpleAudioVolume)control);
                 device.Sessions.Add(id, new Session(id, device.Id, processId, app, control, (ISimpleAudioVolume)control, events, state));
             }
             present.Add(id);
@@ -294,6 +314,56 @@ internal sealed class AudioService
         {
             session.Control.UnregisterAudioSessionNotification(session.Events);
             device.Sessions.Remove(session.Id);
+        }
+    }
+
+    /// <summary>
+    /// Windows stores app volumes separately per device, so an app that moves would otherwise jump to
+    /// whatever level it last had there. Called before the move, to avoid a loud moment.
+    /// </summary>
+    private void CarryVolume(AppSnapshot app, string deviceId)
+    {
+        // Read live: the snapshot can be older than the user's last slider movement.
+        List<Session> sources = FindSessions(app);
+        float volume = sources.Count > 0 ? sources[0].Volume.GetMasterVolume() : app.Volume;
+        bool isMuted = sources.Count > 0 ? sources.All(session => session.Volume.GetMute()) : app.IsMuted;
+
+        List<Session> targets = FindDevice(deviceId)?.Sessions.Values.Where(session => session.App.Key == app.App.Key).ToList() ?? [];
+        foreach (Session session in targets)
+        {
+            session.Volume.SetMasterVolume(volume, Guid.Empty);
+            session.Volume.SetMute(isMuted, Guid.Empty);
+        }
+
+        // The move usually opens new sessions as well; a silent app may open its first one much later.
+        long? expiresAt = targets.Count > 0 ? Environment.TickCount64 + CarryWindowMs : null;
+        _carriedVolumes[(app.App.Key, deviceId)] = new CarriedVolume(volume, isMuted, expiresAt);
+    }
+
+    private void ApplyCarriedVolume(AppIdentity app, string deviceId, ISimpleAudioVolume target)
+    {
+        (string, string) key = (app.Key, deviceId);
+        if (!_carriedVolumes.TryGetValue(key, out CarriedVolume? carried))
+        {
+            return;
+        }
+
+        if (carried.ExpiresAt < Environment.TickCount64)
+        {
+            _carriedVolumes.Remove(key);
+            return;
+        }
+
+        _carriedVolumes[key] = carried with { ExpiresAt = carried.ExpiresAt ?? Environment.TickCount64 + CarryWindowMs };
+        target.SetMasterVolume(carried.Volume, Guid.Empty);
+        target.SetMute(carried.IsMuted, Guid.Empty);
+    }
+
+    private void ForgetCarriedVolumes(string appKey)
+    {
+        foreach ((string AppKey, string DeviceId) key in _carriedVolumes.Keys.Where(key => key.AppKey == appKey).ToList())
+        {
+            _carriedVolumes.Remove(key);
         }
     }
 
@@ -433,6 +503,9 @@ internal sealed class AudioService
 
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PropVariant value);
+
+    /// <param name="ExpiresAt">Tick count, or null until the app opens its first session on the device.</param>
+    private sealed record CarriedVolume(float Volume, bool IsMuted, long? ExpiresAt);
 
     // The callback objects are held here so they live as long as their registration.
     private sealed record Device(

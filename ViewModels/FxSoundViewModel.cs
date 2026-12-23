@@ -7,10 +7,13 @@ using Mixer.FxSound;
 namespace Mixer.ViewModels;
 
 /// <summary>State behind the FxSound bar.</summary>
+/// <param name="beforePowerChange">
+/// Called with the new power state right before this app changes it, or as soon as a change made elsewhere is noticed.
+/// </param>
 /// <param name="handOver">
 /// Called once FxSound has turned off, with the name of the device it was playing through.
 /// </param>
-internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> handOver, Action<string> reportProblem) : ObservableObject
+internal sealed class FxSoundViewModel(FxSoundClient client, Action<bool> beforePowerChange, Action<string> handOver, Action<string> reportProblem) : ObservableObject
 {
     private int _latestRequest;
     private FxSoundStatus? _status;
@@ -32,6 +35,7 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> hand
         {
             if (Set(ref _isPowered, value))
             {
+                beforePowerChange(value);
                 _ = ExecuteAsync(value ? () => client.SetPowerAsync(true) : TurnOffAsync, status => status.IsPowered == value, value ? "turn on" : "turn off");
             }
         }
@@ -111,7 +115,11 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> hand
 
     private void Show(FxSoundStatus status)
     {
-        Set(ref _isPowered, status.IsPowered, nameof(IsPowered));
+        // Differs when FxSound was switched in its own window or by hotkey.
+        if (Set(ref _isPowered, status.IsPowered, nameof(IsPowered)) && Status is not null)
+        {
+            beforePowerChange(status.IsPowered);
+        }
 
         List<string> presets = status.Presets.BuiltIn.Concat(status.Presets.UserDefined).Select(preset => preset.Name).ToList();
         if (!presets.SequenceEqual(Presets))
