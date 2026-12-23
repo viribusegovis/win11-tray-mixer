@@ -1,0 +1,269 @@
+<Window x:Class="Mixer.FlyoutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mixer" Width="360" SizeToContent="Height" MinHeight="0"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="True" Topmost="True"
+        Background="Transparent">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" GlassFrameThickness="-1" ResizeBorderThickness="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+
+        <Style x:Key="FlatButton" TargetType="ButtonBase">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Padding" Value="6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="Root" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- Bound to IsMuted of the row's view model. -->
+        <Style x:Key="MuteToggle" TargetType="ToggleButton" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="IsChecked" Value="{Binding IsMuted}" />
+            <Setter Property="ToolTip" Value="Mute" />
+            <Setter Property="AutomationProperties.Name" Value="Mute" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock x:Name="Icon" Style="{StaticResource Glyph}" Text="&#xE767;" />
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                <Setter TargetName="Icon" Property="Text" Value="&#xE74F;" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PowerToggle" TargetType="ToggleButton" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="IsChecked" Value="{Binding IsPowered}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+            <Setter Property="ToolTip" Value="Turn FxSound on or off" />
+            <Setter Property="AutomationProperties.Name" Value="FxSound power" />
+            <Setter Property="Margin" Value="-4,0,4,0" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CompactComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="VolumeSlider" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="SmallChange" Value="2" />
+            <Setter Property="LargeChange" Value="10" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Value" Value="{Binding Volume}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+        </Style>
+
+        <Style x:Key="VolumeText" TargetType="TextBlock">
+            <Setter Property="Text" Value="{Binding Volume, StringFormat=0}" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <DataTemplate x:Key="AppRow">
+            <!-- Transparent rather than null so the whole row can be grabbed. -->
+            <Border Background="Transparent" Padding="4,2" CornerRadius="4" AutomationProperties.AutomationId="AppRow"
+                    MouseLeftButtonDown="OnAppMouseDown">
+                <Border.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Reset to default output device" AutomationProperties.AutomationId="ResetRoute"
+                                  IsEnabled="{Binding CanRoute}" Click="OnResetRouteClick" />
+                    </ContextMenu>
+                </Border.ContextMenu>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="92" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="FallbackIcon" Style="{StaticResource Glyph}" Text="&#xE770;" FontSize="18" Margin="2,0" Visibility="Collapsed" />
+                    <Image Source="{Binding Icon}" Width="22" Height="22" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Slider Grid.Column="2" Style="{StaticResource VolumeSlider}" Margin="6,0,0,0" AutomationProperties.AutomationId="AppVolume" />
+                    <TextBlock Grid.Column="3" Style="{StaticResource VolumeText}" />
+                    <ToggleButton Grid.Column="4" Style="{StaticResource MuteToggle}" Margin="4,0,0,0" AutomationProperties.AutomationId="AppMute" />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="FallbackIcon" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="DeviceCard">
+            <Border x:Name="Card" Margin="0,0,0,6" Padding="6" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    AllowDrop="True" DragOver="OnDeviceDragOver" DragLeave="OnDeviceDragLeave" Drop="OnDeviceDrop"
+                    AutomationProperties.AutomationId="DeviceCard">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ToggleButton Style="{StaticResource FlatButton}" IsChecked="{Binding IsExpanded}" HorizontalContentAlignment="Stretch"
+                                      AutomationProperties.Name="{Binding Name}" AutomationProperties.AutomationId="DeviceHeader">
+                            <DockPanel>
+                                <TextBlock x:Name="Chevron" Style="{StaticResource Glyph}" Text="&#xE76C;" FontSize="10" Margin="0,0,8,0" />
+                                <ItemsControl x:Name="AppIcons" DockPanel.Dock="Right" ItemsSource="{Binding Apps}" Focusable="False" Margin="6,0,0,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Image Source="{Binding Icon}" ToolTip="{Binding Name}" Height="16" Margin="2,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </ToggleButton>
+                        <TextBlock x:Name="DefaultLabel" Grid.Column="1" Text="Default" Margin="6,0" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
+                        <Button x:Name="DefaultButton" Grid.Column="1" Style="{StaticResource FlatButton}" Content="Set default" FontSize="12"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Click="OnSetDefaultClick" AutomationProperties.AutomationId="SetDefault" />
+                    </Grid>
+                    <!-- Stays visible when the card is collapsed, so FxSound can be turned back on. -->
+                    <Grid x:Name="FxSoundBar" DataContext="{Binding FxSound}" Margin="4,2,4,4" Visibility="Collapsed" AutomationProperties.AutomationId="FxSoundBar">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="3*" />
+                        </Grid.ColumnDefinitions>
+                        <ToggleButton Style="{StaticResource PowerToggle}" AutomationProperties.AutomationId="FxSoundPower" />
+                        <ComboBox Grid.Column="1" Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
+                                  IsEnabled="{Binding IsPowered}" ToolTip="FxSound preset"
+                                  AutomationProperties.Name="FxSound preset" AutomationProperties.AutomationId="FxSoundPreset" />
+                        <TextBlock Grid.Column="2" Style="{StaticResource Glyph}" Text="&#xE72A;" FontSize="12" Margin="6,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ComboBox Grid.Column="3" Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Outputs}" SelectedItem="{Binding SelectedOutput}"
+                                  ToolTip="FxSound plays through"
+                                  AutomationProperties.Name="FxSound output" AutomationProperties.AutomationId="FxSoundOutput" />
+                    </Grid>
+                    <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource VisibleWhenTrue}}">
+                        <DockPanel Margin="4,0">
+                            <ToggleButton DockPanel.Dock="Right" Style="{StaticResource MuteToggle}" Margin="4,0,0,0" AutomationProperties.AutomationId="DeviceMute" />
+                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource VolumeText}" />
+                            <Slider Style="{StaticResource VolumeSlider}" AutomationProperties.AutomationId="DeviceVolume" />
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding Apps}" ItemTemplate="{StaticResource AppRow}" Focusable="False" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" />
+                    <Setter TargetName="AppIcons" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                    <Setter TargetName="DefaultLabel" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="DefaultButton" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding FxSound.IsAvailable}" Value="True">
+                    <Setter TargetName="FxSoundBar" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorTertiaryBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="Root" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+        <DockPanel Margin="10,10,10,4">
+            <Border DockPanel.Dock="Bottom" Padding="8,4,8,8">
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" AutomationProperties.AutomationId="Message"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Message}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+            <Grid>
+                <TextBlock Text="No audio output devices" Margin="8" HorizontalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Devices.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Devices}" ItemTemplate="{StaticResource DeviceCard}" Focusable="False" />
+                </ScrollViewer>
+            </Grid>
+        </DockPanel>
+
+        <!-- Label that follows the cursor during a drag. -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="DragLabel" Visibility="Collapsed" Padding="8,4" CornerRadius="4" BorderThickness="1"
+                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="{Binding DraggedApp.Icon}" Width="16" Height="16" Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding DraggedApp.Name}" />
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>
