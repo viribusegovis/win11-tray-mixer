@@ -207,6 +207,11 @@ public partial class FlyoutWindow : Window
         finally
         {
             _viewModel.DraggedApp = null;
+            // Cancelling with Esc ends the drag while the cursor is still inside a card.
+            foreach (DeviceViewModel device in _viewModel.Devices)
+            {
+                device.IsDropTarget = false;
+            }
             DragLabel.Visibility = Visibility.Collapsed;
         }
     }
@@ -231,7 +236,18 @@ public partial class FlyoutWindow : Window
         DragLabel.Visibility = Visibility.Visible;
     }
 
-    private void OnDeviceDragLeave(object sender, DragEventArgs e) => GetDevice(sender).IsDropTarget = false;
+    private void OnDeviceDragLeave(object sender, DragEventArgs e)
+    {
+        // Also raised when the cursor moves between elements inside the card, where clearing the
+        // highlight would make it blink.
+        var card = (FrameworkElement)sender;
+        System.Drawing.Point cursor = Forms.Cursor.Position;
+        Point position = card.PointFromScreen(new Point(cursor.X, cursor.Y));
+        if (!new Rect(card.RenderSize).Contains(position))
+        {
+            GetDevice(sender).IsDropTarget = false;
+        }
+    }
 
     private void OnDeviceDrop(object sender, DragEventArgs e)
     {
