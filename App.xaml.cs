@@ -22,6 +22,8 @@ public partial class App : Application
             return;
         }
 
+        StartupRegistration.UpdatePath();
+
         var audio = new AudioService();
         var viewModel = new MixerViewModel(audio, new FxSoundClient(), Dispatcher);
         audio.SnapshotPublished += snapshot => Dispatcher.BeginInvoke(() => viewModel.Apply(snapshot));

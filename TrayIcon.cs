@@ -7,7 +7,7 @@ using Forms = System.Windows.Forms;
 
 namespace Mixer;
 
-/// <summary>Notification-area icon: left click toggles the flyout, right click offers Exit.</summary>
+/// <summary>Notification-area icon: left click toggles the flyout, right click opens the menu.</summary>
 internal sealed class TrayIcon : IDisposable
 {
     private const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -24,6 +24,11 @@ internal sealed class TrayIcon : IDisposable
         Forms.Application.SetColorMode(Forms.SystemColorMode.System);
 
         var menu = new Forms.ContextMenuStrip();
+        var startWithWindows = new Forms.ToolStripMenuItem("Start with Windows");
+        startWithWindows.Click += (_, _) => ToggleStartWithWindows();
+        // Read each time, because the entry can also be changed outside the app.
+        menu.Opening += (_, _) => startWithWindows.Checked = StartupRegistration.IsEnabled;
+        menu.Items.Add(startWithWindows);
         menu.Items.Add("Exit", null, (_, _) => exit());
         _icon = new Forms.NotifyIcon { Text = "Mixer", ContextMenuStrip = menu, Icon = DrawIcon(), Visible = true };
         _icon.MouseDown += OnMouseDown;
@@ -56,6 +61,18 @@ internal sealed class TrayIcon : IDisposable
         else
         {
             _flyout.ShowNearTaskbar();
+        }
+    }
+
+    private static void ToggleStartWithWindows()
+    {
+        if (StartupRegistration.IsEnabled)
+        {
+            StartupRegistration.Disable();
+        }
+        else
+        {
+            StartupRegistration.Enable();
         }
     }
 

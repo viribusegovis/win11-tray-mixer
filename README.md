@@ -20,7 +20,7 @@ A small audio mixer for the Windows 11 system tray. Change volumes per app and d
 
 You need 64-bit Windows 11. The exe is not signed, so Windows may show a SmartScreen warning the first time.
 
-Mixer doesn't start with Windows by itself. To have that, press `Win+R`, open `shell:startup` and put a shortcut to `Mixer.exe` there.
+To start Mixer when you sign in, right-click the tray icon and check "Start with Windows". If you move the exe later, run it once from the new folder and the entry is updated.
 
 ## Usage
 
@@ -28,7 +28,7 @@ Mixer doesn't start with Windows by itself. To have that, press `Win+R`, open `s
 - Click a device name to expand or collapse it. Collapsed devices still accept dropped apps.
 - Drag an app row onto another device to move its sound there.
 - Right-click an app and choose "Reset to default output device" to undo that.
-- Right-click the tray icon to exit.
+- Right-click the tray icon for "Start with Windows" and "Exit".
 
 ![Two output devices expanded](docs/devices.png)
 
