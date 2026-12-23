@@ -2,7 +2,9 @@
 
 A small audio mixer for the Windows 11 system tray. Change volumes per app and drag apps between output devices without opening Windows Settings. If you use FxSound, you can control that from the same place.
 
-![The mixer flyout with the FxSound bar and running apps](docs/flyout.png)
+<p align="center">
+  <img src="docs/flyout.png" alt="The mixer flyout with the FxSound bar and running apps">
+</p>
 
 ## What it does
 
@@ -13,7 +15,9 @@ A small audio mixer for the Windows 11 system tray. Change volumes per app and d
 - Updates live when apps start or stop.
 - Follows the Windows light and dark theme.
 
-![Dragging an app from the speakers to the headset and back](docs/drag-and-drop.gif)
+<p align="center">
+  <img src="docs/drag-and-drop.gif" alt="Dragging an app from the speakers to the headset and back">
+</p>
 
 ## Download
 
@@ -32,7 +36,9 @@ To start Mixer when you sign in, right-click the tray icon and check "Start with
 - Right-click an app and choose "Reset to default output device" to undo that.
 - Right-click the tray icon for "Start with Windows" and "Exit".
 
-![Two output devices expanded](docs/devices.png)
+<p align="center">
+  <img src="docs/devices.png" alt="Two output devices expanded">
+</p>
 
 Some apps pick their own output device or only switch after you restart playback. Mixer tells you when an app didn't move.
 
