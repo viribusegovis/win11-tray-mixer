@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Mixer.ViewModels;
 using Forms = System.Windows.Forms;
 
@@ -14,16 +15,25 @@ namespace Mixer;
 public partial class FlyoutWindow : Window
 {
     private const double ScreenMargin = 12;
+    private const double SlideDistance = 18;
     private const int WmWindowPosChanging = 0x0046;
+    private const int WmStyleChanging = 0x007C;
+    private const int ExtendedStyle = -20;
+    private const int LayeredStyle = 0x80000;
     private const int DwmCornerPreference = 33;
     private const int DwmSystemBackdropType = 38;
     private const int RoundCorners = 2;
     private const int MicaBackdrop = 2;
 
+    private static readonly Duration _slideDuration = TimeSpan.FromMilliseconds(170);
+
+    private static readonly DependencyProperty _slideProgressProperty = DependencyProperty.Register(
+        "SlideProgress", typeof(double), typeof(FlyoutWindow), new PropertyMetadata(1.0, (window, _) => ((FlyoutWindow)window).ApplySlide()));
+
     private readonly MixerViewModel _viewModel;
     private readonly IntPtr _handle;
     private System.Drawing.Rectangle _workArea = Forms.Screen.PrimaryScreen!.WorkingArea;
-    private Point _dragStart;
+    private System.Drawing.Point _dragStart;
     private AppViewModel? _pressedApp;
 
     internal FlyoutWindow(MixerViewModel viewModel)
@@ -36,6 +46,7 @@ public partial class FlyoutWindow : Window
         HwndSource source = HwndSource.FromHwnd(_handle);
         source.CompositionTarget.BackgroundColor = Colors.Transparent;
         source.AddHook(OnWindowMessage);
+        SetWindowLongPtr(_handle, ExtendedStyle, GetWindowLongPtr(_handle, ExtendedStyle) | LayeredStyle);
         SetWindowAttribute(DwmCornerPreference, RoundCorners);
         SetWindowAttribute(DwmSystemBackdropType, MicaBackdrop);
     }
@@ -47,9 +58,14 @@ public partial class FlyoutWindow : Window
         _viewModel.Message = null;
         _workArea = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
         MaxHeight = (_workArea.Height / VisualTreeHelper.GetDpi(this).DpiScaleY) - (2 * ScreenMargin);
+        // Start values go in before the window appears, so no frame shows it at its final place.
+        BeginAnimation(_slideProgressProperty, null);
+        SetValue(_slideProgressProperty, SystemParameters.ClientAreaAnimation ? 0.0 : 1.0);
+        ApplySlide();
         Show();
         Activate();
         SetForegroundWindow(_handle);
+        BeginAnimation(_slideProgressProperty, new DoubleAnimation(1, _slideDuration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         _ = _viewModel.FxSound.RefreshAsync();
     }
 
@@ -81,12 +97,38 @@ public partial class FlyoutWindow : Window
     }
 
     /// <summary>
+    /// Moves and fades the window itself rather than its content: the backdrop comes along, and mouse
+    /// and drop hit-testing always match what is on screen.
+    /// </summary>
+    private void ApplySlide()
+    {
+        const uint noSizeMoveOrderOrActivation = 0x17;
+        const uint useAlpha = 0x2;
+        double progress = (double)GetValue(_slideProgressProperty);
+        if (!SetLayeredWindowAttributes(_handle, 0, (byte)(255 * progress), useAlpha))
+        {
+            throw new Win32Exception();
+        }
+        // The message hook below fills in the actual position.
+        SetWindowPos(_handle, IntPtr.Zero, 0, 0, 0, 0, noSizeMoveOrderOrActivation);
+    }
+
+    /// <summary>
     /// Pins the bottom-right corner next to the taskbar on every move or resize, so the flyout grows
     /// upwards without first flashing at the wrong place.
     /// </summary>
     private IntPtr OnWindowMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message == WmWindowPosChanging)
+        if (message == WmStyleChanging && (int)wParam == ExtendedStyle)
+        {
+            // WPF strips the layered style from windows without AllowsTransparency, but the fade needs
+            // it, and AllowsTransparency would rule out the backdrop.
+            StyleChange change = Marshal.PtrToStructure<StyleChange>(lParam);
+            change.NewStyle |= LayeredStyle;
+            Marshal.StructureToPtr(change, lParam, false);
+            handled = true;
+        }
+        else if (message == WmWindowPosChanging)
         {
             const uint noSize = 0x1;
             const uint noMove = 0x2;
@@ -98,16 +140,18 @@ public partial class FlyoutWindow : Window
                 position.Height = rect.Bottom - rect.Top;
             }
 
-            int margin = (int)(ScreenMargin * VisualTreeHelper.GetDpi(this).DpiScaleX);
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            int margin = (int)(ScreenMargin * scale);
+            int slide = (int)Math.Round(SlideDistance * scale * (1 - (double)GetValue(_slideProgressProperty)));
             position.X = _workArea.Right - margin - position.Width;
-            position.Y = _workArea.Bottom - margin - position.Height;
+            position.Y = _workArea.Bottom - margin - position.Height + slide;
             position.Flags &= ~noMove;
             Marshal.StructureToPtr(position, lParam, false);
         }
         return IntPtr.Zero;
     }
 
-    private void OnSetDefaultClick(object sender, RoutedEventArgs e) => GetDevice(sender).MakeDefault();
+    private void OnSetDefaultClick(object sender, RoutedEventArgs e) => _viewModel.SetDefault(GetDevice(sender));
 
     private void OnResetRouteClick(object sender, RoutedEventArgs e)
     {
@@ -118,7 +162,7 @@ public partial class FlyoutWindow : Window
     // Sliders and buttons mark the press as handled, so only the rest of the row starts a drag.
     private void OnAppMouseDown(object sender, MouseButtonEventArgs e)
     {
-        _dragStart = e.GetPosition(this);
+        _dragStart = Forms.Cursor.Position;
         _pressedApp = GetApp(sender);
     }
 
@@ -133,9 +177,10 @@ public partial class FlyoutWindow : Window
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        Vector distance = e.GetPosition(this) - _dragStart;
-        bool isDrag = Math.Abs(distance.X) >= SystemParameters.MinimumHorizontalDragDistance
-            || Math.Abs(distance.Y) >= SystemParameters.MinimumVerticalDragDistance;
+        // Screen coordinates: the window can move under a resting cursor while it slides or grows.
+        System.Drawing.Point cursor = Forms.Cursor.Position;
+        System.Drawing.Size threshold = Forms.SystemInformation.DragSize;
+        bool isDrag = Math.Abs(cursor.X - _dragStart.X) >= threshold.Width || Math.Abs(cursor.Y - _dragStart.Y) >= threshold.Height;
         if (_pressedApp is not { CanRoute: true } app || e.LeftButton != MouseButtonState.Pressed || !isDrag)
         {
             return;
@@ -185,7 +230,7 @@ public partial class FlyoutWindow : Window
         if (_viewModel.DraggedApp is AppViewModel app && !device.Apps.Contains(app))
         {
             _viewModel.Message = null;
-            device.Receive(app);
+            _viewModel.Move(app, device);
         }
     }
 
@@ -195,6 +240,13 @@ public partial class FlyoutWindow : Window
 
     private void SetWindowAttribute(int attribute, int value) =>
         Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(_handle, attribute, in value, sizeof(int)));
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StyleChange
+    {
+        public int OldStyle;
+        public int NewStyle;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowPosition
@@ -219,6 +271,18 @@ public partial class FlyoutWindow : Window
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, in int value, int size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetLayeredWindowAttributes(IntPtr window, int colorKey, byte alpha, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);

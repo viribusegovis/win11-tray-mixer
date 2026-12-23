@@ -27,6 +27,9 @@ internal sealed class FxSoundClient
     public static bool IsFxSoundDevice(string deviceName) =>
         deviceName.Contains("FxSound Audio Enhancer", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>FxSound's own stream to the physical device, as opposed to an app the user listens to.</summary>
+    public static bool IsFxSoundApp(string appKey) => string.Equals(appKey, _executable, StringComparison.OrdinalIgnoreCase);
+
     public Task SetPowerAsync(bool isPowered) => ChangeAsync($"--power={(isPowered ? 1 : 0)}");
 
     public Task SetPresetAsync(string preset) => ChangeAsync($"--preset=\"{preset}\"");

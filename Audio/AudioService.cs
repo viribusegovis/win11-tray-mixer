@@ -104,7 +104,7 @@ internal sealed class AudioService
                 _policyConfig.SetRoute(processId, deviceId);
             }
             _resetApps.Remove(app.App.Key);
-            ScheduleRouteCheck(app.App, () => deviceId);
+            ScheduleRouteCheck(app.App, deviceId);
         });
 
     public void ResetAppRoute(AppSnapshot app) =>
@@ -115,7 +115,21 @@ internal sealed class AudioService
                 _policyConfig.ClearRoute(processId);
             }
             _resetApps.Add(app.App.Key);
-            ScheduleRouteCheck(app.App, ReadDefaultDeviceId);
+        });
+
+    /// <summary>Makes every app pinned to the device follow the default again.</summary>
+    public void ClearRoutesTo(string deviceId) =>
+        Command("release the apps pinned to the device", () =>
+        {
+            IEnumerable<int> processIds = _devices.Values
+                .SelectMany(device => device.Sessions.Values)
+                .Where(session => session.App.CanRoute)
+                .Select(session => session.ProcessId)
+                .Distinct();
+            foreach (int processId in processIds.Where(id => _policyConfig.GetRoute(id) == deviceId))
+            {
+                _policyConfig.ClearRoute(processId);
+            }
         });
 
     private void Run()
@@ -174,16 +188,16 @@ internal sealed class AudioService
         try
         {
             SyncDevices();
-            foreach (Device device in _devices.Values)
+            foreach (Device device in _devices.Values.ToList())
             {
-                SyncSessions(device);
+                SyncDevice(device);
             }
 
             SnapshotPublished?.Invoke(BuildSnapshot());
         }
         catch (COMException exception) when (exception.HResult == DeviceInvalidated)
         {
-            // A device was unplugged mid-read; the next pass no longer enumerates it.
+            // A device was unplugged or reconfigured mid-read; the next pass sees its new state.
             RequestRefresh();
         }
     }
@@ -221,6 +235,25 @@ internal sealed class AudioService
         return new Device(id, endpoint, volume, manager, volumeNotifications, sessionNotifications, []);
     }
 
+    /// <summary>
+    /// Reconfiguring a device (FxSound does when it changes output) permanently kills every object
+    /// opened on it, although Windows keeps listing the device as active. It has to be opened again.
+    /// </summary>
+    private void SyncDevice(Device device)
+    {
+        try
+        {
+            device.Volume.GetMute();
+            SyncSessions(device);
+        }
+        catch (COMException exception) when (exception.HResult == DeviceInvalidated)
+        {
+            Device reopened = OpenDevice(device.Id, _enumerator.GetDevice(device.Id));
+            _devices[device.Id] = reopened;
+            SyncSessions(reopened);
+        }
+    }
+
     private void SyncSessions(Device device)
     {
         IAudioSessionEnumerator sessions = device.Manager.GetSessionEnumerator();
@@ -229,12 +262,19 @@ internal sealed class AudioService
         {
             IAudioSessionControl2 control = sessions.GetSession(index);
             string id = control.GetSessionInstanceIdentifier();
-            if (control.GetState() == SessionState.Expired)
+            // Asked through the held object when there is one, which also proves it is still alive.
+            Session? known = device.Sessions.GetValueOrDefault(id);
+            Marshal.ThrowExceptionForHR((known?.Control ?? control).GetState(out SessionState state));
+            if (state == SessionState.Expired)
             {
                 continue;
             }
 
-            if (!device.Sessions.ContainsKey(id))
+            if (known is not null)
+            {
+                device.Sessions[id] = known with { State = state };
+            }
+            else
             {
                 int processId = control.GetProcessId();
                 AppIdentity? app = control.IsSystemSoundsSession() == 0 ? AppIdentityReader.SystemSounds : AppIdentityReader.Read(processId);
@@ -245,7 +285,7 @@ internal sealed class AudioService
 
                 var events = new SessionEvents(RequestRefresh);
                 control.RegisterAudioSessionNotification(events);
-                device.Sessions.Add(id, new Session(id, device.Id, processId, app, control, (ISimpleAudioVolume)control, events));
+                device.Sessions.Add(id, new Session(id, device.Id, processId, app, control, (ISimpleAudioVolume)control, events, state));
             }
             present.Add(id);
         }
@@ -288,7 +328,7 @@ internal sealed class AudioService
     private IEnumerable<(string DeviceId, AppSnapshot App)> PlaceApp(IReadOnlyList<Session> sessions, string? defaultId)
     {
         List<string> placements = sessions
-            .Where(session => session.Control.GetState() == SessionState.Active)
+            .Where(session => session.State == SessionState.Active)
             .Select(session => session.DeviceId)
             .Distinct()
             .ToList();
@@ -333,24 +373,26 @@ internal sealed class AudioService
     /// Windows accepts a route even for apps that open a specific device themselves, so the only way
     /// to notice that it had no effect is to look at where the app is playing a moment later.
     /// </summary>
-    private void ScheduleRouteCheck(AppIdentity app, Func<string?> readTarget)
+    private void ScheduleRouteCheck(AppIdentity app, string targetId)
     {
         Timer? timer = null;
         timer = new Timer(_ =>
         {
             timer!.Dispose();
-            Enqueue($"check the output of {app.Name}", () => CheckRoute(app, readTarget()));
+            Enqueue($"check the output of {app.Name}", () => CheckRoute(app, targetId));
         });
         timer.Change(RouteCheckDelayMs, Timeout.Infinite);
     }
 
-    private void CheckRoute(AppIdentity app, string? targetId)
+    private void CheckRoute(AppIdentity app, string targetId)
     {
         List<Session> playing = _devices.Values
             .SelectMany(device => device.Sessions.Values)
-            .Where(session => session.App.Key == app.Key && session.Control.GetState() == SessionState.Active)
+            .Where(session => session.App.Key == app.Key && session.State == SessionState.Active)
             .ToList();
-        if (playing.Count > 0 && playing.All(session => session.DeviceId != targetId))
+        // The app may have been moved again or reset since this check was scheduled.
+        bool isStillWanted = playing.Any(session => _policyConfig.GetRoute(session.ProcessId) == targetId);
+        if (isStillWanted && playing.All(session => session.DeviceId != targetId))
         {
             string current = ReadDeviceName(_devices[playing[0].DeviceId].Endpoint);
             Failed?.Invoke($"{app.Name} is still playing on {current}. It may choose its own output device; check its settings or restart playback.");
@@ -409,5 +451,6 @@ internal sealed class AudioService
         AppIdentity App,
         IAudioSessionControl2 Control,
         ISimpleAudioVolume Volume,
-        SessionEvents Events);
+        SessionEvents Events,
+        SessionState State);
 }

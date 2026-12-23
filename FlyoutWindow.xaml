@@ -60,7 +60,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
             <Setter Property="ToolTip" Value="Turn FxSound on or off" />
             <Setter Property="AutomationProperties.Name" Value="FxSound power" />
-            <Setter Property="Margin" Value="-4,0,4,0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="ContentTemplate">
                 <Setter.Value>
                     <DataTemplate>
@@ -144,7 +144,13 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <Border x:Name="FxSoundBadge" Grid.Column="1" Visibility="Collapsed" Margin="6,0,0,0" Padding="6,1" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{DynamicResource SubtleFillColorSecondaryBrush}" ToolTip="Plays through FxSound">
+                            <TextBlock Text="FxSound" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       AutomationProperties.AutomationId="FxSoundBadge" />
+                        </Border>
                         <ToggleButton Style="{StaticResource FlatButton}" IsChecked="{Binding IsExpanded}" HorizontalContentAlignment="Stretch"
                                       AutomationProperties.Name="{Binding Name}" AutomationProperties.AutomationId="DeviceHeader">
                             <DockPanel>
@@ -164,29 +170,11 @@
                                 <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             </DockPanel>
                         </ToggleButton>
-                        <TextBlock x:Name="DefaultLabel" Grid.Column="1" Text="Default" Margin="6,0" VerticalAlignment="Center" FontSize="12"
+                        <TextBlock x:Name="DefaultLabel" Grid.Column="2" Text="Default" Margin="6,0" VerticalAlignment="Center" FontSize="12"
                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" />
-                        <Button x:Name="DefaultButton" Grid.Column="1" Style="{StaticResource FlatButton}" Content="Set default" FontSize="12"
+                        <Button x:Name="DefaultButton" Grid.Column="2" Style="{StaticResource FlatButton}" Content="Set default" FontSize="12"
                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 Click="OnSetDefaultClick" AutomationProperties.AutomationId="SetDefault" />
-                    </Grid>
-                    <!-- Stays visible when the card is collapsed, so FxSound can be turned back on. -->
-                    <Grid x:Name="FxSoundBar" DataContext="{Binding FxSound}" Margin="4,2,4,4" Visibility="Collapsed" AutomationProperties.AutomationId="FxSoundBar">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="2*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="3*" />
-                        </Grid.ColumnDefinitions>
-                        <ToggleButton Style="{StaticResource PowerToggle}" AutomationProperties.AutomationId="FxSoundPower" />
-                        <ComboBox Grid.Column="1" Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
-                                  IsEnabled="{Binding IsPowered}" ToolTip="FxSound preset"
-                                  AutomationProperties.Name="FxSound preset" AutomationProperties.AutomationId="FxSoundPreset" />
-                        <TextBlock Grid.Column="2" Style="{StaticResource Glyph}" Text="&#xE72A;" FontSize="12" Margin="6,0"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        <ComboBox Grid.Column="3" Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Outputs}" SelectedItem="{Binding SelectedOutput}"
-                                  ToolTip="FxSound plays through"
-                                  AutomationProperties.Name="FxSound output" AutomationProperties.AutomationId="FxSoundOutput" />
                     </Grid>
                     <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource VisibleWhenTrue}}">
                         <DockPanel Margin="4,0">
@@ -207,10 +195,8 @@
                     <Setter TargetName="DefaultLabel" Property="Visibility" Value="Visible" />
                     <Setter TargetName="DefaultButton" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding FxSound.IsAvailable}" Value="True">
-                    <Setter TargetName="FxSoundBar" Property="Visibility" Value="Visible" />
-                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
-                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorTertiaryBrush}" />
+                <DataTrigger Binding="{Binding HasFxSound}" Value="True">
+                    <Setter TargetName="FxSoundBadge" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
                     <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
@@ -234,6 +220,30 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
+            </Border>
+            <Border DockPanel.Dock="Top" DataContext="{Binding FxSound}" Margin="0,0,0,6" Padding="6,4" CornerRadius="8" BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Visibility="{Binding DataContext.IsFxSoundActive, ElementName=Root, Converter={StaticResource VisibleWhenTrue}}">
+                <DockPanel>
+                    <ToggleButton Style="{StaticResource PowerToggle}" AutomationProperties.AutomationId="FxSoundPower" />
+                    <TextBlock Text="FxSound" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Margin="6,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="Off" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPowered}" Value="True">
+                                        <Setter Property="Text" Value="On" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ComboBox Style="{StaticResource CompactComboBox}" Width="150" HorizontalAlignment="Right"
+                              ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
+                              IsEnabled="{Binding IsPowered}" ToolTip="FxSound preset"
+                              AutomationProperties.Name="FxSound preset" AutomationProperties.AutomationId="FxSoundPreset" />
+                </DockPanel>
             </Border>
             <Grid>
                 <TextBlock Text="No audio output devices" Margin="8" HorizontalAlignment="Center">

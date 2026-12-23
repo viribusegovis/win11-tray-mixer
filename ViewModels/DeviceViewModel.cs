@@ -8,23 +8,20 @@ internal sealed class DeviceViewModel : ObservableObject
     private readonly AudioService _audio;
     private string _name = "";
     private bool _isDefault;
+    private bool _hasFxSound;
     private bool _isExpanded;
     private bool _isDropTarget;
     private double _volume;
     private bool _isMuted;
 
-    public DeviceViewModel(AudioService audio, DeviceSnapshot snapshot, FxSoundViewModel? fxSound)
+    public DeviceViewModel(AudioService audio, DeviceCard card)
     {
         _audio = audio;
-        FxSound = fxSound;
-        Id = snapshot.Id;
-        Update(snapshot);
+        Id = card.Device.Id;
+        Update(card);
     }
 
     public string Id { get; }
-
-    /// <summary>Set only on the FxSound virtual device.</summary>
-    public FxSoundViewModel? FxSound { get; }
 
     public ObservableCollection<AppViewModel> Apps { get; } = [];
 
@@ -44,6 +41,13 @@ internal sealed class DeviceViewModel : ObservableObject
                 IsExpanded = value;
             }
         }
+    }
+
+    /// <summary>FxSound is on and plays through this device.</summary>
+    public bool HasFxSound
+    {
+        get => _hasFxSound;
+        private set => Set(ref _hasFxSound, value);
     }
 
     public bool IsExpanded
@@ -83,12 +87,10 @@ internal sealed class DeviceViewModel : ObservableObject
         }
     }
 
-    public void MakeDefault() => _audio.SetDefaultDevice(Id);
-
-    public void Receive(AppViewModel app) => _audio.RouteApp(app.Snapshot, Id);
-
-    public void Update(DeviceSnapshot snapshot)
+    public void Update(DeviceCard card)
     {
+        DeviceSnapshot snapshot = card.Device;
+        HasFxSound = card.HasFxSound;
         Name = snapshot.Name;
         IsDefault = snapshot.IsDefault;
         // Written through the fields so that reading Windows' state does not send it back.

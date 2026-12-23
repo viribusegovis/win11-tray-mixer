@@ -6,21 +6,23 @@ using Mixer.FxSound;
 
 namespace Mixer.ViewModels;
 
-/// <summary>Inline FxSound controls; hidden while <see cref="IsAvailable"/> is false.</summary>
-internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> reportProblem) : ObservableObject
+/// <summary>State behind the FxSound bar.</summary>
+/// <param name="handOver">
+/// Called once FxSound has turned off, with the name of the device it was playing through.
+/// </param>
+internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> handOver, Action<string> reportProblem) : ObservableObject
 {
     private int _latestRequest;
-    private bool _isAvailable;
+    private FxSoundStatus? _status;
     private bool _isPowered;
     private IReadOnlyList<string> _presets = [];
-    private IReadOnlyList<string> _outputs = [];
     private string? _selectedPreset;
-    private string? _selectedOutput;
 
-    public bool IsAvailable
+    /// <summary>Last state FxSound reported, or null while it cannot be controlled.</summary>
+    public FxSoundStatus? Status
     {
-        get => _isAvailable;
-        private set => Set(ref _isAvailable, value);
+        get => _status;
+        private set => Set(ref _status, value);
     }
 
     public bool IsPowered
@@ -30,7 +32,7 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> repo
         {
             if (Set(ref _isPowered, value))
             {
-                _ = ExecuteAsync(() => client.SetPowerAsync(value), status => status.IsPowered == value, value ? "turn on" : "turn off");
+                _ = ExecuteAsync(value ? () => client.SetPowerAsync(true) : TurnOffAsync, status => status.IsPowered == value, value ? "turn on" : "turn off");
             }
         }
     }
@@ -41,18 +43,12 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> repo
         private set => Set(ref _presets, value);
     }
 
-    public IReadOnlyList<string> Outputs
-    {
-        get => _outputs;
-        private set => Set(ref _outputs, value);
-    }
-
-    // The ComboBox writes null while its item list is being replaced; that is not a user choice.
     public string? SelectedPreset
     {
         get => _selectedPreset;
         set
         {
+            // The ComboBox writes null while its item list is being replaced; that is not a user choice.
             if (value is not null && Set(ref _selectedPreset, value))
             {
                 _ = ExecuteAsync(() => client.SetPresetAsync(value), status => status.SelectedPreset == value, $"switch to preset {value}");
@@ -60,19 +56,26 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> repo
         }
     }
 
-    public string? SelectedOutput
+    public Task RefreshAsync() => ExecuteAsync(() => Task.CompletedTask, _ => true, "report its status");
+
+    public Task SetOutputAsync(string deviceName) =>
+        ExecuteAsync(() => client.SetOutputAsync(deviceName), status => status.SelectedOutput == deviceName, $"switch to {deviceName}");
+
+    /// <summary>
+    /// While turning off, FxSound sets the Windows default to a device it remembers, which need not be
+    /// the one it was playing through. The handover therefore has to come after FxSound is done.
+    /// </summary>
+    private async Task TurnOffAsync()
     {
-        get => _selectedOutput;
-        set
+        string? output = Status?.SelectedOutput;
+        await client.SetPowerAsync(false);
+        FxSoundStatus status = await client.ReadStatusAsync();
+        // The user may have turned it back on in the meantime.
+        if (output is not null && !status.IsPowered && !IsPowered)
         {
-            if (value is not null && Set(ref _selectedOutput, value))
-            {
-                _ = ExecuteAsync(() => client.SetOutputAsync(value), status => status.SelectedOutput == value, $"switch to {value}");
-            }
+            handOver(output);
         }
     }
-
-    public Task RefreshAsync() => ExecuteAsync(() => Task.CompletedTask, _ => true, "report its status");
 
     /// <summary>
     /// Runs a command, then shows the state FxSound actually ended up in. FxSound reports no errors,
@@ -102,7 +105,7 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> repo
         }
         catch (FxSoundUnavailableException)
         {
-            IsAvailable = false;
+            Status = null;
         }
     }
 
@@ -119,13 +122,6 @@ internal sealed class FxSoundViewModel(FxSoundClient client, Action<string> repo
         }
         Set(ref _selectedPreset, status.SelectedPreset, nameof(SelectedPreset));
 
-        if (!status.Outputs.SequenceEqual(Outputs))
-        {
-            Outputs = status.Outputs;
-            _selectedOutput = null;
-        }
-        Set(ref _selectedOutput, status.SelectedOutput, nameof(SelectedOutput));
-
-        IsAvailable = true;
+        Status = status;
     }
 }

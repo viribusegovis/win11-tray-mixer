@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Mixer.Audio;
@@ -8,20 +9,36 @@ namespace Mixer.ViewModels;
 internal sealed class MixerViewModel : ObservableObject
 {
     private readonly AudioService _audio;
+    private AudioSnapshot _snapshot = new(0, []);
     private string? _message;
     private AppViewModel? _draggedApp;
+    private bool _isFxSoundActive;
 
     public MixerViewModel(AudioService audio, FxSoundClient fxSound)
     {
         _audio = audio;
-        FxSound = new FxSoundViewModel(fxSound, problem => Message = problem);
+        FxSound = new FxSoundViewModel(fxSound, HandOverFromFxSound, problem => Message = problem);
+        FxSound.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FxSoundViewModel.Status))
+            {
+                ShowDevices();
+            }
+        };
     }
-
-    public FxSoundViewModel FxSound { get; }
 
     public ObservableCollection<DeviceViewModel> Devices { get; } = [];
 
-    /// <summary>Last problem reported by Windows, or null.</summary>
+    public FxSoundViewModel FxSound { get; }
+
+    /// <summary>FxSound can be controlled and its virtual device is present.</summary>
+    public bool IsFxSoundActive
+    {
+        get => _isFxSoundActive;
+        private set => Set(ref _isFxSoundActive, value);
+    }
+
+    /// <summary>Last problem reported by Windows or FxSound, or null.</summary>
     public string? Message
     {
         get => _message;
@@ -34,29 +51,82 @@ internal sealed class MixerViewModel : ObservableObject
         set => Set(ref _draggedApp, value);
     }
 
+    private DeviceSnapshot? FxSoundDevice => _snapshot.Devices.FirstOrDefault(device => FxSoundClient.IsFxSoundDevice(device.Name));
+
     public void Apply(AudioSnapshot snapshot)
     {
-        // Every command triggers another snapshot, so a stale one can simply be dropped.
-        if (snapshot.Revision != _audio.RequestedRevision)
+        bool isFxSoundStale = !DescribeFxSoundInputs(_snapshot).SequenceEqual(DescribeFxSoundInputs(snapshot));
+        _snapshot = snapshot;
+        ShowDevices();
+
+        if (isFxSoundStale && FxSoundDevice is not null)
+        {
+            _ = FxSound.RefreshAsync();
+        }
+    }
+
+    public void SetDefault(DeviceViewModel device)
+    {
+        if (FxSoundDevice is not DeviceSnapshot fxSound || FxSound.Status is not { IsPowered: true })
+        {
+            _audio.SetDefaultDevice(device.Id);
+            return;
+        }
+
+        // Windows keeps playing into FxSound; only the device behind it changes.
+        if (!fxSound.IsDefault)
+        {
+            _audio.SetDefaultDevice(fxSound.Id);
+        }
+        _ = FxSound.SetOutputAsync(device.Name);
+    }
+
+    public void Move(AppViewModel app, DeviceViewModel device)
+    {
+        if (device.HasFxSound)
+        {
+            // Pinning to the physical device would bypass FxSound; following the default goes through it.
+            _audio.ResetAppRoute(app.Snapshot);
+        }
+        else
+        {
+            _audio.RouteApp(app.Snapshot, device.Id);
+        }
+    }
+
+    // FxSound changes its output by itself when any of these change.
+    private static IEnumerable<(string Id, bool IsDefault, bool PlaysFxSound)> DescribeFxSoundInputs(AudioSnapshot snapshot) =>
+        snapshot.Devices.Select(device => (device.Id, device.IsDefault, device.Apps.Any(app => FxSoundClient.IsFxSoundApp(app.App.Key))));
+
+    private void ShowDevices()
+    {
+        // Every command triggers another snapshot, so a stale one can simply be skipped.
+        if (_snapshot.Revision != _audio.RequestedRevision)
         {
             return;
         }
 
-        // FxSound follows device changes on its own, so its state has to be read again.
-        bool haveDevicesChanged = !Devices.Select(device => (device.Id, device.IsDefault))
-            .SequenceEqual(snapshot.Devices.Select(device => (device.Id, device.IsDefault)));
-
         CollectionSync.Mirror(
             Devices,
-            snapshot.Devices,
+            DeviceCards.Build(_snapshot.Devices, FxSound.Status),
             device => device.Id,
-            device => device.Id,
-            device => new DeviceViewModel(_audio, device, FxSoundClient.IsFxSoundDevice(device.Name) ? FxSound : null),
-            (existing, device) => existing.Update(device));
+            card => card.Device.Id,
+            card => new DeviceViewModel(_audio, card),
+            (existing, card) => existing.Update(card));
+        IsFxSoundActive = FxSound.Status is not null && FxSoundDevice is not null;
+    }
 
-        if (haveDevicesChanged && Devices.Any(device => device.FxSound is not null))
+    private void HandOverFromFxSound(string outputName)
+    {
+        if (_snapshot.Devices.FirstOrDefault(device => device.Name == outputName) is DeviceSnapshot output)
         {
-            _ = FxSound.RefreshAsync();
+            _audio.SetDefaultDevice(output.Id);
+        }
+
+        // Nothing plays the virtual device any more, so apps pinned to it would be silent.
+        if (FxSoundDevice is DeviceSnapshot fxSound)
+        {
+            _audio.ClearRoutesTo(fxSound.Id);
         }
     }
 }

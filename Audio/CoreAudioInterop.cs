@@ -130,7 +130,7 @@ internal interface IAudioSessionNotification
 [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IAudioSessionControl2
 {
-    SessionState GetState();
+    [PreserveSig] int GetState(out SessionState state);
     void GetDisplayNameSlot();
     void SetDisplayNameSlot();
     void GetIconPathSlot();

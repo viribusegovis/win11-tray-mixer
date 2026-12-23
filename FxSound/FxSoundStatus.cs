@@ -8,7 +8,6 @@ internal sealed record FxSoundStatus(
     [property: JsonRequired, JsonPropertyName("power")] bool IsPowered,
     [property: JsonRequired, JsonPropertyName("presets")] FxSoundPresets Presets,
     [property: JsonRequired, JsonPropertyName("selected_preset")] string SelectedPreset,
-    [property: JsonRequired, JsonPropertyName("output_devices")] IReadOnlyList<string> Outputs,
     [property: JsonRequired, JsonPropertyName("selected_output")] string SelectedOutput);
 
 internal sealed record FxSoundPresets(
