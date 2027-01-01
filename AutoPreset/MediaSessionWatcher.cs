@@ -72,13 +72,19 @@ internal sealed class MediaSessionWatcher
         {
             try
             {
-                GlobalSystemMediaTransportControlsSessionPlaybackInfo info = session.GetPlaybackInfo();
-                if (info.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                // Despite their annotations, these reads can come back null, which used to crash the app.
+                GlobalSystemMediaTransportControlsSessionPlaybackInfo? info = session.GetPlaybackInfo();
+                if (info?.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
                 {
                     continue;
                 }
 
-                GlobalSystemMediaTransportControlsSessionMediaProperties properties = await session.TryGetMediaPropertiesAsync();
+                GlobalSystemMediaTransportControlsSessionMediaProperties? properties = await session.TryGetMediaPropertiesAsync();
+                if (properties is null)
+                {
+                    continue;
+                }
+
                 playing.Add(new MediaSession(session.SourceAppUserModelId, properties.Title, info.PlaybackType));
             }
             catch (COMException)
